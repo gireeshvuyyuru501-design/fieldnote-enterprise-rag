@@ -1,0 +1,37 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Fieldnote • Research desk</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f6ee;color:#153e35;font:16px/1.55 system-ui}header,main{max-width:1140px;margin:auto;padding:24px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #cad4c9;font-size:24px}small,#status{font:13px monospace;color:#47665c}main{display:grid;grid-template-columns:270px 1fr;gap:5vw}aside{background:#e7ede2;border-radius:18px;padding:22px;overflow-wrap:anywhere}h1{font:normal clamp(34px,5vw,60px) Georgia;letter-spacing:-2px;margin:20px 0}h3{font-size:16px}form,article{background:white;padding:22px;border:1px solid #d4ddd4;border-radius:18px;margin:18px 0}textarea{font:inherit;width:100%;border:0;color:inherit;resize:vertical}button{font:inherit;cursor:pointer;border:none;border-radius:24px;padding:10px 18px;background:#154d41;color:white;margin:5px 0}button:hover{background:#247460}button:disabled{opacity:.5}aside button{width:100%}a{color:inherit;font-size:14px}#history button,.demo{background:transparent;color:inherit;text-align:left;border:1px solid #bfcec2;font-size:14px}blockquote{margin:12px 0;background:#eff5dc;padding:16px;border-left:3px solid #749544}section{min-width:0;overflow-wrap:anywhere}@media(max-width:700px){main{display:flex;flex-direction:column}aside{order:2}header small{font-size:10px}}
+</style>
+<header><b>◩ Fieldnote</b><small>03.1 / LOCAL WORKSPACE</small></header>
+<main><aside><small>KNOWLEDGE BASE</small><h3 id=count>Documents</h3><input type=file hidden accept=".pdf" id=file><button id=upload>＋ Add PDF</button><button id=sample>Index sample handbook</button><br><a href="/sample">Download sample PDF</a><div id=files></div><hr><h3>Recent questions</h3><div id=history></div></aside>
+<section><small>LLAMA 3.2 · CHROMADB</small><h1>Ask your documents.</h1>Search across indexed PDFs and check the original passage.
+<form><textarea aria-label="Question" rows=3 required maxlength=500 placeholder="How many vacation days do I get?"></textarea><button>Ask Fieldnote →</button></form>
+<button class=demo>What is the daily meal allowance?</button> <button class=demo>When can I replace my laptop?</button>
+<p id=status role=status></p><article hidden><small id=time></small><h3 id=question></h3><p id=answer></p><details open><summary></summary><blockquote></blockquote><p id=context></p></details></article></section></main>
+<script>
+const $=s=>document.querySelector(s),statusLine=$('#status');
+function show(e){
+ $('article').hidden=false;$('#question').textContent=e.question;$('#answer').textContent=e.answer;$('#time').textContent=e.seconds+' s · '+(e.mode||'Local response');
+ const s=e.source;$('details').hidden=!s;
+ if(s){$('summary').textContent=s.name+' · Page '+s.page;$('blockquote').textContent=s.quote;$('#context').textContent=s.text}
+}
+async function api(path,opt){const r=await fetch(path,opt),d=await r.json();if(!r.ok)throw Error(d.detail||'Server error');return d}
+async function refresh(){
+ const d=await api('/state');$('#count').textContent=d.files.length+(d.files.length===1?' PDF indexed':' PDFs indexed');
+ $('#files').replaceChildren();$('#history').replaceChildren();
+ for(const [name,n,k] of d.files){const p=document.createElement('p');p.textContent=name+' · '+n+' pages · '+k+' chunks';$('#files').append(p)}
+ for(const e of [...new Map([...d.history].reverse().map(e=>[e.question,e])).values()].reverse()){const b=document.createElement('button');b.textContent=e.question;b.onclick=()=>show(e);$('#history').append(b)}
+}
+async function run(task){
+ document.querySelectorAll('button').forEach(b=>b.disabled=true);statusLine.textContent='Working locally…';$('article').hidden=true;
+ try{statusLine.textContent=await task();await refresh()}catch(err){statusLine.textContent=err.message}
+ finally{document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+}
+async function index(file){const f=new FormData();f.append('file',file);return (await api('/upload',{method:'POST',body:f})).message}
+$('#upload').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{const f=e.target.files[0];if(f)run(()=>index(f));e.target.value=''}
+$('#sample').onclick=()=>run(async()=>index(new File([await (await fetch('/sample')).blob()],'Handbook.pdf')))
+$('form').onsubmit=e=>{e.preventDefault();run(async()=>{show(await api('/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:$('textarea').value})}));return 'Check the excerpt before relying on the answer.'})}
+document.querySelectorAll('.demo').forEach(b=>b.onclick=()=>{$('textarea').value=b.textContent;$('form').requestSubmit()})
+refresh().catch(e=>statusLine.textContent=e.message)
+</script>
